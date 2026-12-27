@@ -736,6 +736,18 @@ class PilotEngine(
                     log("停止，补充提示")
                     return
                 }
+                // The level-select page also carries a "结算" button for an unfinished run; treating
+                // it like the end-of-match summary aborted the run at "难度 II / 当前进度 3/8".
+                "关卡选择" in t && "继续游戏" in t -> {
+                    val cont = lines.firstOrNull { it.text.replace(" ", "").trim() == "继续游戏" }
+                    if (cont != null) {
+                        log("继续上局")
+                        click(cont.cx, cont.cy, 1200L)
+                    } else {
+                        clock.sleepMs(550L)
+                        continue
+                    }
+                }
                 "竞秘失败" in t || "领取奖励" in t || "重新挑战" in t || "红藤尽头" in t || "结算" in t ||
                     "窥秘度" in t || "最高传闻价值" in t || "知情者组合" in t -> {
                     log("停止，结算 ${t.take(250)}")
