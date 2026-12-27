@@ -463,6 +463,12 @@ data class LayoutProfile(
          * HONOR NTH-AN00 (2340x1080 landscape: 1080x2340 portrait @ 480dpi), derived from the
          * calibrated [ANDROID_2688x1216] anchors by proportional resampling.
          */
-        val ANDROID_2340x1080 = ANDROID_2688x1216.scaledTo(2340, 1080)
+        val ANDROID_2340x1080 = ANDROID_2688x1216.scaledTo(2340, 1080).copy(
+            // Measured on 2340x1080 screenshots: the wallet digits sit at x 549..577 (shop) and
+            // 597..621 (hand), so the proportionally scaled (463..566) rect clipped the second
+            // digit (79 -> 7) and produced "交易待核实" on every purchase.
+            moneyRect = Rect(530, 25, 670, 95),
+            moneyFallbackRect = Rect(540, 35, 640, 85),
+        )
     }
 }
