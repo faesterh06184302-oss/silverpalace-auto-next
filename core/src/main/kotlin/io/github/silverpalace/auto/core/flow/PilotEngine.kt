@@ -720,9 +720,11 @@ class PilotEngine(
 
     fun runUntilMenu(initialState: GameState = store.load()) {
         val state = MutableStateRef(initialState)
-        var idleStart = clock.nowMs()
+        // Count idle rounds instead of a wall-clock window: one OCR pass takes 20s+ on slow
+        // devices, which used to burn the whole 24s window before a single frame was evaluated.
+        var idleRounds = 0
         var lastText = ""
-        while (clock.nowMs() - idleStart < 24_000L) {
+        while (idleRounds < 5) {
             checkStop()
             val lines = ocr.readFullScreen()
             val t = compactText(lines)
@@ -771,11 +773,12 @@ class PilotEngine(
                     handleHand(state, lines)
                 }
                 else -> {
+                    idleRounds++
                     clock.sleepMs(550L)
                     continue
                 }
             }
-            idleStart = clock.nowMs()
+            idleRounds = 0
         }
         log("停止，无法确认界面 ${lastText.take(300)}")
     }

@@ -1,5 +1,7 @@
 package io.github.silverpalace.auto.core.model
 
+import kotlin.math.roundToInt
+
 class LayoutNotCalibratedException(val fieldName: String) :
     IllegalStateException("Layout anchor '$fieldName' is not calibrated yet. Supply mobile screenshots to populate LayoutProfile.")
 
@@ -128,6 +130,130 @@ data class LayoutProfile(
 
     fun <T> requireValue(value: T?, fieldName: String): T =
         value ?: throw LayoutNotCalibratedException(fieldName)
+
+    /**
+     * Resamples every pixel anchor, offset and tolerance from this profile's reference frame to
+     * [width]x[height]. X quantities scale by width and Y quantities by height, so the derived
+     * profile fills the target screen exactly at the corners while keeping proportional tolerances.
+     */
+    fun scaledTo(width: Int, height: Int, name: String = "android-${width}x$height"): LayoutProfile {
+        val refW = requireNotNull(referenceWidth) { "LayoutProfile '$name' has no referenceWidth" }
+        val refH = requireNotNull(referenceHeight) { "LayoutProfile '$name' has no referenceHeight" }
+        require(refW > 0 && refH > 0) { "LayoutProfile '$name' has invalid reference ${refW}x$refH" }
+        val sx = width.toDouble() / refW
+        val sy = height.toDouble() / refH
+        fun ix(v: Int?): Int? = v?.let { (it * sx).toIntRounded() }
+        fun iy(v: Int?): Int? = v?.let { (it * sy).toIntRounded() }
+        fun pt(p: Point?): Point? = p?.let { Point(ix(it.x)!!, iy(it.y)!!) }
+        fun rt(r: Rect?): Rect? = r?.let { Rect(ix(it.left)!!, iy(it.top)!!, ix(it.right)!!, iy(it.bottom)!!) }
+        fun slotLayout(s: ShopSlotLayout?) = s?.let {
+            ShopSlotLayout(
+                buyButtons = it.buyButtons.map { p -> Point(ix(p.x)!!, iy(p.y)!!) },
+                titleOffsetX = ix(it.titleOffsetX)!!,
+                titleOffsetY = iy(it.titleOffsetY)!!,
+                titleTolX = ix(it.titleTolX)!!,
+                titleTolY = iy(it.titleTolY)!!,
+                rereadRectOffset = rt(it.rereadRectOffset)!!,
+                descRectOffset = rt(it.descRectOffset)!!,
+                emptyRectOffset = rt(it.emptyRectOffset)!!,
+                priceCropOffset = rt(it.priceCropOffset)!!,
+                displayedPriceTolY = iy(it.displayedPriceTolY)!!,
+                displayedPriceMergedTolX = ix(it.displayedPriceMergedTolX)!!,
+                displayedPriceSeparateOffsetX = ix(it.displayedPriceSeparateOffsetX)!!,
+                displayedPriceSeparateTolX = ix(it.displayedPriceSeparateTolX)!!,
+            )
+        }
+        fun knowerLayout(k: KnowerListLayout?) = k?.let {
+            KnowerListLayout(
+                slotX = ix(it.slotX)!!,
+                labelMaxX = ix(it.labelMaxX)!!,
+                labelMaxY = iy(it.labelMaxY)!!,
+                firstSlotOffsetFromLabelY = iy(it.firstSlotOffsetFromLabelY)!!,
+                validFirstSlotMinY = iy(it.validFirstSlotMinY)!!,
+                validFirstSlotMaxY = iy(it.validFirstSlotMaxY)!!,
+                pitchUpToFive = iy(it.pitchUpToFive)!!,
+                pitchAboveFive = iy(it.pitchAboveFive)!!,
+                popupMinX = ix(it.popupMinX)!!,
+                popupMaxX = ix(it.popupMaxX)!!,
+                popupOffsetYTop = iy(it.popupOffsetYTop)!!,
+                popupOffsetYBottom = iy(it.popupOffsetYBottom)!!,
+                sellBtnExpectedX = ix(it.sellBtnExpectedX)!!,
+                sellBtnTolX = ix(it.sellBtnTolX)!!,
+                sellBtnTolY = iy(it.sellBtnTolY)!!,
+                sellTitleExpectedX = ix(it.sellTitleExpectedX)!!,
+                sellTitleTolX = ix(it.sellTitleTolX)!!,
+                sellTitleOffsetY = iy(it.sellTitleOffsetY)!!,
+                sellTitleTolY = iy(it.sellTitleTolY)!!,
+                sellPriceExpectedX = ix(it.sellPriceExpectedX)!!,
+                sellPriceTolX = ix(it.sellPriceTolX)!!,
+                sellPriceTolY = iy(it.sellPriceTolY)!!,
+                sellPriceCropOffset = rt(it.sellPriceCropOffset)!!,
+                sellRereadOffset = rt(it.sellRereadOffset)!!,
+                sellDescMinX = ix(it.sellDescMinX)!!,
+                sellDescMaxX = ix(it.sellDescMaxX)!!,
+                sellDescLeftEdgeMaxX = ix(it.sellDescLeftEdgeMaxX)!!,
+                sellDescCharWidthPx = ix(it.sellDescCharWidthPx)!!,
+                sellDescOffsetYTop = iy(it.sellDescOffsetYTop)!!,
+                sellDescOffsetYBottom = iy(it.sellDescOffsetYBottom)!!,
+                popupDismissPoint = pt(it.popupDismissPoint)!!,
+            )
+        }
+        fun handCounterLayout(h: HandCounterLayout?) = h?.let {
+            HandCounterLayout(
+                centerX = ix(it.centerX)!!,
+                tolX = ix(it.tolX)!!,
+                minY = iy(it.minY)!!,
+                maxY = iy(it.maxY)!!,
+            )
+        }
+        return LayoutProfile(
+            name = name,
+            referenceWidth = width,
+            referenceHeight = height,
+            playButton = pt(playButton),
+            discardButton = pt(discardButton),
+            myScoreRect = rt(myScoreRect),
+            oppScoreRect = rt(oppScoreRect),
+            moneyRect = rt(moneyRect),
+            moneyFallbackRect = rt(moneyFallbackRect),
+            shopNextRoundButton = pt(shopNextRoundButton),
+            shopNextRoundTolX = ix(shopNextRoundTolX),
+            shopNextRoundTolY = iy(shopNextRoundTolY),
+            shopRerollButton = pt(shopRerollButton),
+            shopRerollTolX = ix(shopRerollTolX),
+            shopRerollTolY = iy(shopRerollTolY),
+            shopTitleRowYs = shopTitleRowYs.map { iy(it)!! },
+            shopTitleRowTolY = iy(shopTitleRowTolY),
+            roundBannerDismiss = pt(roundBannerDismiss),
+            victoryDismiss = pt(victoryDismiss),
+            resetButtonAnchor = pt(resetButtonAnchor),
+            resetButtonTolX = ix(resetButtonTolX),
+            resetButtonTolY = iy(resetButtonTolY),
+            menuChallengeButton = pt(menuChallengeButton),
+            menuStartButton = pt(menuStartButton),
+            menuRightArrow = pt(menuRightArrow),
+            menuSettleButton = pt(menuSettleButton),
+            menuSkipButton = pt(menuSkipButton),
+            menuCancelButton = pt(menuCancelButton),
+            menuContinuePoint = pt(menuContinuePoint),
+            rewardMinusButton = pt(rewardMinusButton),
+            rewardPlusButton = pt(rewardPlusButton),
+            rewardCountRect = rt(rewardCountRect),
+            staminaMinX = ix(staminaMinX),
+            staminaMaxY = iy(staminaMaxY),
+            handCounter = handCounterLayout(handCounter),
+            shopSlots = slotLayout(shopSlots),
+            knowerList = knowerLayout(knowerList),
+            myScoreAnchorMaxX = ix(myScoreAnchorMaxX)!!,
+            myScoreAnchorMaxY = iy(myScoreAnchorMaxY)!!,
+            myScoreAnchorDeltaMaxX = ix(myScoreAnchorDeltaMaxX)!!,
+            raisedCardTapOffsetY = iy(raisedCardTapOffsetY)!!,
+            uidCornerMaxX = ix(uidCornerMaxX)!!,
+            uidCornerMinY = iy(uidCornerMinY)!!,
+        )
+    }
+
+    private fun Double.toIntRounded(): Int = roundToInt()
 
     companion object {
         /** Default mobile profile with every fixed coordinate intentionally left blank. */
@@ -332,5 +458,11 @@ data class LayoutProfile(
                 popupDismissPoint = Point(2300, 200),
             ),
         )
+
+        /**
+         * HONOR NTH-AN00 (2340x1080 landscape: 1080x2340 portrait @ 480dpi), derived from the
+         * calibrated [ANDROID_2688x1216] anchors by proportional resampling.
+         */
+        val ANDROID_2340x1080 = ANDROID_2688x1216.scaledTo(2340, 1080)
     }
 }

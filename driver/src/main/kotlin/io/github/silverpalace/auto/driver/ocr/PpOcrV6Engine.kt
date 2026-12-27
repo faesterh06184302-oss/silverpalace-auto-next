@@ -51,6 +51,7 @@ class PpOcrV6Engine(
 
     private var detBuffer: FloatBuffer? = null
     private var recBuffer: FloatBuffer? = null
+    private var recBatchBuffer: FloatBuffer? = null
 
     fun hasModels(): Boolean =
         File(modelDir, DET_FILE).isFile &&
@@ -145,11 +146,12 @@ class PpOcrV6Engine(
     @Synchronized
     fun detectAndRecognize(frame: RgbImage): List<OcrLine> {
         val boxes = detectBoxes(frame)
+        val crops = boxes.map { frame.crop(it.left, it.top, it.width, it.height) }
+        val recognized = recognizeBatch(crops)
         val results = ArrayList<OcrLine>(boxes.size)
-        for (box in boxes) {
-            val crop = frame.crop(box.left, box.top, box.width, box.height)
-            if (crop.width < 2 || crop.height < 2) continue
-            val (rawText, conf) = recognizeCropOnly(crop)
+        for (i in boxes.indices) {
+            val box = boxes[i]
+            val (rawText, conf) = recognized[i]
             if (conf >= dropScore) {
                 val cleaned = cleanCjkSpaces(rawText)
                 if (cleaned.isNotBlank() && "UID" !in cleaned.uppercase()) {
@@ -165,6 +167,109 @@ class PpOcrV6Engine(
             }
         }
         return results
+    }
+
+    /**
+     * Recognizes all text lines in batches sorted by aspect ratio so a batch's padded width stays
+     * close to every member's natural width. A runtime that rejects batched input falls back to
+     * per-line recognition, so correctness does not depend on the model's batch dimension.
+     */
+    private fun recognizeBatch(crops: List<RgbImage>): List<Pair<String, Float>> {
+        if (crops.isEmpty()) return emptyList()
+        val results = arrayOfNulls<Pair<String, Float>>(crops.size)
+        val usable = crops.indices.filter { crops[it].width >= 2 && crops[it].height >= 2 }
+        val sorted = usable.sortedBy { crops[it].width.toFloat() / crops[it].height.coerceAtLeast(1) }
+        var start = 0
+        while (start < sorted.size) {
+            val end = minOf(start + REC_BATCH_SIZE, sorted.size)
+            val chunk = sorted.subList(start, end)
+            try {
+                val decoded = runRecBatch(crops, chunk)
+                for (k in chunk.indices) results[chunk[k]] = decoded[k]
+            } catch (_: Throwable) {
+                for (idx in chunk) results[idx] = recognizeCropOnly(crops[idx])
+            }
+            start = end
+        }
+        return crops.indices.map { results[it] ?: ("" to 0f) }
+    }
+
+    private fun runRecBatch(crops: List<RgbImage>, indices: List<Int>): List<Pair<String, Float>> {
+        val ortEnv = env ?: return indices.map { "" to 0f }
+        val session = recSession ?: return indices.map { "" to 0f }
+        val targetH = 48
+        val prepared = indices.map { idx ->
+            val crop = crops[idx]
+            val aspect = crop.width.toFloat() / crop.height.coerceAtLeast(1)
+            val w = max(1, ceil(targetH * aspect).toInt()).coerceAtMost(1280)
+            val tw = max(320, w)
+            val img = if (crop.width == w && crop.height == targetH) crop else ImageOps.resizeBilinear(crop, w, targetH)
+            Triple(img, w, tw)
+        }
+        val maxW = prepared.maxOf { it.third }
+        val plane = targetH * maxW
+        val totalFloats = prepared.size * 3 * plane
+        val buf = acquireBuffer(recBatchBuffer, totalFloats).also { recBatchBuffer = it }
+        buf.clear()
+        buf.limit(totalFloats)
+        for ((n, item) in prepared.withIndex()) {
+            val (img, w, _) = item
+            val base = n * 3 * plane
+            for (y in 0 until targetH) {
+                val srcRow = y * w
+                val dstRow = y * maxW
+                for (x in 0 until w) {
+                    val px = img.argb[srcRow + x]
+                    buf.put(base + dstRow + x, ((px and 0xFF) / 127.5f) - 1f)
+                    buf.put(base + plane + dstRow + x, (((px ushr 8) and 0xFF) / 127.5f) - 1f)
+                    buf.put(base + 2 * plane + dstRow + x, (((px ushr 16) and 0xFF) / 127.5f) - 1f)
+                }
+                for (x in w until maxW) {
+                    buf.put(base + dstRow + x, 0f)
+                    buf.put(base + plane + dstRow + x, 0f)
+                    buf.put(base + 2 * plane + dstRow + x, 0f)
+                }
+            }
+        }
+        buf.rewind()
+        val tensor = OnnxTensor.createTensor(
+            ortEnv,
+            buf,
+            longArrayOf(prepared.size.toLong(), 3, targetH.toLong(), maxW.toLong()),
+        )
+        tensor.use {
+            session.run(mapOf(recInputName to it)).use { output ->
+                @Suppress("UNCHECKED_CAST")
+                val probs = output[0].value as? Array<Array<FloatArray>> ?: return indices.map { "" to 0f }
+                require(probs.size >= prepared.size) { "rec batch returned ${probs.size} rows for ${prepared.size} inputs" }
+                return prepared.indices.map { n -> decodeCtc(probs[n]) }
+            }
+        }
+    }
+
+    private fun decodeCtc(steps: Array<FloatArray>): Pair<String, Float> {
+        val sb = StringBuilder()
+        var prevIdx = 0
+        var scoreSum = 0f
+        var charCount = 0
+        for (step in steps) {
+            var bestIdx = 0
+            var bestProb = step[0]
+            for (c in 1 until step.size) {
+                if (step[c] > bestProb) {
+                    bestProb = step[c]
+                    bestIdx = c
+                }
+            }
+            if (bestIdx != 0 && bestIdx != prevIdx && bestIdx < dictionary.size) {
+                sb.append(dictionary[bestIdx])
+                scoreSum += bestProb
+                charCount++
+            }
+            prevIdx = bestIdx
+        }
+        val avg = if (charCount == 0) 0f else scoreSum / charCount
+        return sb.toString() to avg
     }
 
     private fun detectBoxes(frame: RgbImage): List<Rect> {
@@ -250,29 +355,7 @@ class PpOcrV6Engine(
             session.run(mapOf(recInputName to it)).use { output ->
                 @Suppress("UNCHECKED_CAST")
                 val probs = output[0].value as? Array<Array<FloatArray>> ?: return "" to 0f
-                val steps = probs[0]
-                val sb = StringBuilder()
-                var prevIdx = 0
-                var scoreSum = 0f
-                var charCount = 0
-                for (step in steps) {
-                    var bestIdx = 0
-                    var bestProb = step[0]
-                    for (c in 1 until step.size) {
-                        if (step[c] > bestProb) {
-                            bestProb = step[c]
-                            bestIdx = c
-                        }
-                    }
-                    if (bestIdx != 0 && bestIdx != prevIdx && bestIdx < dictionary.size) {
-                        sb.append(dictionary[bestIdx])
-                        scoreSum += bestProb
-                        charCount++
-                    }
-                    prevIdx = bestIdx
-                }
-                val avg = if (charCount == 0) 0f else scoreSum / charCount
-                return sb.toString() to avg
+                return decodeCtc(probs[0])
             }
         }
     }
@@ -367,6 +450,7 @@ class PpOcrV6Engine(
         recSession = null
         detBuffer = null
         recBuffer = null
+        recBatchBuffer = null
         dictionary = emptyList()
     }
 
@@ -375,6 +459,7 @@ class PpOcrV6Engine(
         const val REC_FILE = "rec.onnx"
         const val DICT_FILE = "ppocrv6_dict.txt"
         private val CJK_GAP = Regex("(?<=[^\\x00-\\x7f]) (?=[^\\x00-\\x7f])")
+        private const val REC_BATCH_SIZE = 8
 
         fun unclipPadding(bw: Int, bh: Int, unclipRatio: Float = 1.6f): Int {
             val denom = 2f * (bw + bh)

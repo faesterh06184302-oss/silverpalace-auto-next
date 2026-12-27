@@ -331,4 +331,32 @@ class HandCardRecognizerTest {
         assertEquals(full, result)
         assertEquals(4, idx)
     }
+
+    @Test
+    fun mobile2340ProfileUsesResampledTemplates() {
+        val geo = HandGeometryProfile.ANDROID_2340x1080
+        assertEquals("android-2340x1080", geo.name)
+        assertTrue(geo.calibrated)
+        assertEquals(2340, geo.frameWidth)
+        assertEquals(1080, geo.frameHeight)
+        assertEquals(38, geo.glyphWidth)
+        assertEquals(39, geo.glyphHeight)
+
+        val templates = MobileRankTemplates.loadScaled(geo.glyphWidth, geo.glyphHeight)
+        assertEquals(Rank.RECOG_ORDER.toSet(), templates.keys)
+        for ((_, list) in templates) {
+            assertEquals(38, list[0].width)
+            assertEquals(39, list[0].height)
+            assertTrue(list[0].isUsable)
+        }
+        val recognizer = HandCardRecognizer(geo, templates)
+        assertTrue(recognizer.geometry.calibrated)
+    }
+
+    @Test
+    fun mobile2340ScaledTemplatesStayDistinct() {
+        val geo = HandGeometryProfile.ANDROID_2340x1080
+        val templates = MobileRankTemplates.loadScaled(geo.glyphWidth, geo.glyphHeight)
+        assertEquals(Rank.RECOG_ORDER.size, templates.values.map { it[0].pixels.toList() }.toSet().size)
+    }
 }

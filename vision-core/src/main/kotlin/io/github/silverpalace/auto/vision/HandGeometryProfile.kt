@@ -1,6 +1,7 @@
 package io.github.silverpalace.auto.vision
 
 import io.github.silverpalace.auto.core.model.LayoutNotCalibratedException
+import kotlin.math.roundToInt
 
 /**
  * Hand-card tray geometry parameters for [HandCardRecognizer].
@@ -76,6 +77,84 @@ data class HandGeometryProfile(
             throw LayoutNotCalibratedException("HandGeometryProfile ($name)")
         }
     }
+
+    /**
+     * Resamples this profile from its calibrated frame to [width]x[height]. Pixel offsets and
+     * sizes scale per axis; colour and ratio thresholds are kept as measured on the source frame.
+     * Rank glyph templates must be resampled to the resulting `glyphWidth` x `glyphHeight`.
+     */
+    fun scaledTo(width: Int, height: Int, name: String = "android-${width}x$height"): HandGeometryProfile {
+        require(frameWidth > 0 && frameHeight > 0) { "HandGeometryProfile '$name' has no reference frame" }
+        val sx = width.toDouble() / frameWidth
+        val sy = height.toDouble() / frameHeight
+        fun ix(v: Int): Int = (v * sx).toIntRounded()
+        fun iy(v: Int): Int = (v * sy).toIntRounded()
+        return HandGeometryProfile(
+            name = name,
+            calibrated = calibrated,
+            frameWidth = width,
+            frameHeight = height,
+            bandStartY = iy(bandStartY),
+            bandSearchHeight = iy(bandSearchHeight),
+            searchLeftX = ix(searchLeftX),
+            searchRightX = ix(searchRightX),
+            whiteThreshold = whiteThreshold,
+            bodyWhiteThreshold = bodyWhiteThreshold,
+            colWhiteMinPixels = iy(colWhiteMinPixels),
+            cardWidth = ix(cardWidth),
+            spanSlackPx = ix(spanSlackPx),
+            topMarginOffsetXStart = ix(topMarginOffsetXStart),
+            topMarginOffsetXEnd = ix(topMarginOffsetXEnd),
+            topMarginRowRatio = topMarginRowRatio,
+            topMarginRunRows = iy(topMarginRunRows),
+            bodyCheckHeight = iy(bodyCheckHeight),
+            bodyCheckOffsetXStart = ix(bodyCheckOffsetXStart),
+            bodyCheckOffsetXEnd = ix(bodyCheckOffsetXEnd),
+            bodyCheckRatio = bodyCheckRatio,
+            defaultTopY = iy(defaultTopY),
+            cardCenterOffsetY = iy(cardCenterOffsetY),
+            glyphOffsetX = ix(glyphOffsetX),
+            glyphOffsetY = iy(glyphOffsetY),
+            glyphHeight = iy(glyphHeight),
+            glyphWidth = ix(glyphWidth),
+            glyphInkThreshold = glyphInkThreshold,
+            glyphPadPx = iy(glyphPadPx),
+            suitOffsetX = ix(suitOffsetX),
+            suitOffsetY = iy(suitOffsetY),
+            suitWidth = ix(suitWidth),
+            suitHeight = iy(suitHeight),
+            suitMinSaturation = suitMinSaturation,
+            suitMinValue = suitMinValue,
+            raisedDeltaPx = iy(raisedDeltaPx),
+            raisedRowTopY = iy(raisedRowTopY),
+            flatRowMinY = iy(flatRowMinY),
+            flatRowMaxY = iy(flatRowMaxY),
+            raisedCornerWidth = ix(raisedCornerWidth),
+            raisedCornerHeight = iy(raisedCornerHeight),
+            resizedCornerWidth = ix(resizedCornerWidth),
+            resizedCornerHeight = iy(resizedCornerHeight),
+            raisedCenterShiftX = ix(raisedCenterShiftX),
+            raisedCenterMaxShiftX = ix(raisedCenterMaxShiftX),
+            raisedFallbackOffsetY = iy(raisedFallbackOffsetY),
+            raisedActionButtonGap = iy(raisedActionButtonGap),
+            edgeStripOffsetYStart = iy(edgeStripOffsetYStart),
+            edgeStripOffsetYEnd = iy(edgeStripOffsetYEnd),
+            edgeStripOffsetXStart = ix(edgeStripOffsetXStart),
+            edgeStripOffsetXEnd = ix(edgeStripOffsetXEnd),
+            edgeStripWidth = ix(edgeStripWidth),
+            edgeStripHeight = iy(edgeStripHeight),
+            stationaryEdgeOffsetYStart = iy(stationaryEdgeOffsetYStart),
+            stationaryEdgeOffsetYEnd = iy(stationaryEdgeOffsetYEnd),
+            stationaryEdgeOffsetXStart = ix(stationaryEdgeOffsetXStart),
+            stationaryEdgeOffsetXEnd = ix(stationaryEdgeOffsetXEnd),
+            whiteTopCheckOffsetX = ix(whiteTopCheckOffsetX),
+            whiteTopCheckWidth = ix(whiteTopCheckWidth),
+            whiteTopCheckHeight = iy(whiteTopCheckHeight),
+            tightPitchThreshold = ix(tightPitchThreshold),
+        )
+    }
+
+    private fun Double.toIntRounded(): Int = roundToInt()
 
     companion object {
         val UNCONFIGURED = HandGeometryProfile(name = "android-unconfigured", calibrated = false)
@@ -200,5 +279,16 @@ data class HandGeometryProfile(
             whiteTopCheckHeight = 50,
             tightPitchThreshold = 140,
         )
+
+        /**
+         * HONOR NTH-AN00 (2340x1080 landscape), derived from [ANDROID_2688x1216] by proportional
+         * resampling. Glyph templates for this profile are resampled to `glyphWidth` x `glyphHeight`.
+         *
+         * `cardWidth` is set to the measured flat-hand pitch (139 px) instead of the visual card
+         * width (135 px): at 2340 px the 8-card hand is laid out edge-to-edge with ~4 px gaps, so
+         * span/cardWidth must round to 8. With 135 the slack check would add a 9th card and every
+         * anchor after the first would land between cards.
+         */
+        val ANDROID_2340x1080 = ANDROID_2688x1216.scaledTo(2340, 1080).copy(cardWidth = 139)
     }
 }

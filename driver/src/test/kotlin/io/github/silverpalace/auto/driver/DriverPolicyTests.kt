@@ -4,9 +4,13 @@ import android.content.pm.PackageInstaller
 import io.github.silverpalace.auto.driver.a11y.HealAction
 import io.github.silverpalace.auto.driver.a11y.HealScheduler
 import io.github.silverpalace.auto.driver.keepalive.DeviceSettingsNavigator
+import io.github.silverpalace.auto.driver.keepalive.RunnerForegroundService
 import io.github.silverpalace.auto.driver.keepalive.ThermalThrottleGuard
 import io.github.silverpalace.auto.driver.ocr.PpOcrV6Engine
 import io.github.silverpalace.auto.driver.ocr.PpOcrV6ModelStore
+import io.github.silverpalace.auto.core.model.LayoutProfile
+import io.github.silverpalace.auto.vision.HandGeometryProfile
+import io.github.silverpalace.auto.vision.RgbImage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -176,4 +180,19 @@ class DriverPolicyTests {
 
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Test
+    fun selectProfilesRecognizesHonorLandscapeResolution() {
+        val frame = RgbImage(2340, 1080, IntArray(2340 * 1080))
+        val (layout, geometry) = RunnerForegroundService.selectProfiles(frame)
+        assertEquals("android-2340x1080", layout.name)
+        assertEquals("android-2340x1080", geometry.name)
+        assertTrue(geometry.calibrated)
+
+        val portrait = RgbImage(1080, 2340, IntArray(1080 * 2340))
+        val (unknownLayout, unknownGeometry) = RunnerForegroundService.selectProfiles(portrait)
+        assertEquals(LayoutProfile.UNCONFIGURED, unknownLayout)
+        assertEquals(HandGeometryProfile.UNCONFIGURED, unknownGeometry)
+    }
+
 }

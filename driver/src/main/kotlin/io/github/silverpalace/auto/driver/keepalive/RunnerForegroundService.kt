@@ -213,7 +213,7 @@ class RunnerForegroundService : Service() {
                         if (profiles.second.calibrated) break
                     }
                     if (!loggedWait) {
-                        appendLog("等待进入白银之城横屏界面（2688×1216）…")
+                        appendLog("等待进入白银之城横屏界面（2688×1216 / 2340×1080）…")
                         loggedWait = true
                     }
                     if (SystemClock.uptimeMillis() >= waitDeadline) {
@@ -230,12 +230,15 @@ class RunnerForegroundService : Service() {
                     throw LayoutNotCalibratedException("resolution $lastSize")
                 }
                 GameA11yService.instance?.overlay?.updateStatus("红藤运行中")
-                val engine = PpOcrV6Engine(modelDir, cachedFrameProvider, detLimitSideLen = 1600, intraOpThreads = 4).also { ocrEngine = it }
+                val engine = PpOcrV6Engine(modelDir, cachedFrameProvider, detLimitSideLen = 1280, intraOpThreads = 6).also { ocrEngine = it }
                 if (!engine.hasModels()) {
                     appendLog("STOP 缺少 PP-OCRv6 模型文件: ${modelDir.absolutePath}")
                     return@execute
                 }
-                val recognizer = HandCardRecognizer(handGeometry, MobileRankTemplates.load2688x1216())
+                val recognizer = HandCardRecognizer(
+                    handGeometry,
+                    MobileRankTemplates.loadScaled(handGeometry.glyphWidth, handGeometry.glyphHeight),
+                )
                 val rawOcrPort = object : ScreenOcrPort by engine {
                     override fun readFullScreen(): List<OcrLine> {
                         val t0 = SystemClock.uptimeMillis()
@@ -513,11 +516,12 @@ class RunnerForegroundService : Service() {
             runCatching { File(context.filesDir, STOP_FLAG_FILE).delete() }
         }
 
-        fun selectProfiles(frame: RgbImage?): Pair<LayoutProfile, HandGeometryProfile> =
-            if (frame != null && frame.width == 2688 && frame.height == 1216) {
+        fun selectProfiles(frame: RgbImage?): Pair<LayoutProfile, HandGeometryProfile> = when {
+            frame != null && frame.width == 2688 && frame.height == 1216 ->
                 LayoutProfile.ANDROID_2688x1216 to HandGeometryProfile.ANDROID_2688x1216
-            } else {
-                LayoutProfile.UNCONFIGURED to HandGeometryProfile.UNCONFIGURED
-            }
+            frame != null && frame.width == 2340 && frame.height == 1080 ->
+                LayoutProfile.ANDROID_2340x1080 to HandGeometryProfile.ANDROID_2340x1080
+            else -> LayoutProfile.UNCONFIGURED to HandGeometryProfile.UNCONFIGURED
+        }
     }
 }

@@ -226,7 +226,7 @@ private fun DashboardScreen(
                     },
                 )
                 StatusRow("屏幕捕获", if (snap.projectionActive) "高速录屏中" else "无障碍截图（免弹窗）")
-                StatusRow("坐标标定", "已标定 2688×1216（nubia NX741J）")
+                StatusRow("坐标标定", "已标定 2688×1216（nubia NX741J）/ 2340×1080（HONOR NTH-AN00）")
 
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
