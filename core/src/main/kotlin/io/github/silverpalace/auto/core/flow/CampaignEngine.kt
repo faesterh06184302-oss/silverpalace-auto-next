@@ -143,6 +143,10 @@ class CampaignEngine(
                     }
                     triedRefillOrReward = true
                     click(Point(cancel.cx, cancel.cy), 2)
+                    if ("行程不足" in text) {
+                        logger.log("每日行程已耗尽，停止")
+                        return
+                    }
                     logger.log("取消补充，不购买")
                     continue
                 }
@@ -188,6 +192,10 @@ class CampaignEngine(
                         lastOutcome = "loss"
                     }
                     val energy = stamina(lines)
+                    if (energy != null && energy <= 0) {
+                        logger.log("每日行程已耗尽（0/300），停止")
+                        return
+                    }
                     if (config.claimRewards && !triedRefillOrReward) {
                         val countPair = rewardCount(lines)
                         if (countPair != null) {

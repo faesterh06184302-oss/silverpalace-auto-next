@@ -561,5 +561,56 @@ class FlowStateMachineTest {
         assertEquals(listOf(Point(1344, 600)), input.taps)
     }
 
+    @Test
+    fun zeroDailyStaminaAtRewardScreenStopsCampaign() {
+        val mob = LayoutProfile.ANDROID_2688x1216
+        val store = FakeStore()
+        val input = RecordingInput()
+        val frames = ArrayDeque(
+            listOf(
+                listOf(
+                    OcrLine("竞秘成功", 1344, 240),
+                    OcrLine("1/20", 1344, 702),
+                    OcrLine("消耗: 5", 1701, 1041),
+                    OcrLine("0/300", 2420, 72),
+                    OcrLine("跳过", 865, 1118),
+                    OcrLine("领取奖励", 1701, 1118),
+                ),
+            ),
+        )
+        val ocr = FakeOcr(frames)
+        val clock = FakeClock()
+        val logger = RecordingLogger()
+        val pilot = PilotEngine(mob, ocr, unusedHand, input, store, noStop, clock, logger)
+        val campaign = CampaignEngine(mob, ocr, pilot, input, store, noStop, clock, logger, RunConfig(claimRewards = true))
+        campaign.run()
+        assertTrue(logger.lines.any { "每日行程已耗尽" in it })
+        assertTrue(input.taps.isEmpty())
+    }
+
+    @Test
+    fun staminaRefillPromptCancelsThenStopsCampaign() {
+        val mob = LayoutProfile.ANDROID_2688x1216
+        val store = FakeStore()
+        val input = RecordingInput()
+        val frames = ArrayDeque(
+            listOf(
+                listOf(
+                    OcrLine("提示", 800, 300),
+                    OcrLine("行程不足", 1344, 500),
+                    OcrLine("取消", 900, 700),
+                ),
+            ),
+        )
+        val ocr = FakeOcr(frames)
+        val clock = FakeClock()
+        val logger = RecordingLogger()
+        val pilot = PilotEngine(mob, ocr, unusedHand, input, store, noStop, clock, logger)
+        val campaign = CampaignEngine(mob, ocr, pilot, input, store, noStop, clock, logger)
+        campaign.run()
+        assertEquals(listOf(Point(900, 700)), input.taps)
+        assertTrue(logger.lines.any { "每日行程已耗尽" in it })
+    }
+
     private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 }
